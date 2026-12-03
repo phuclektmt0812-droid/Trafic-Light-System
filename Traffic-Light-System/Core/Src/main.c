@@ -1,4 +1,6 @@
+
 /* USER CODE BEGIN Header */
+
 /**
   ******************************************************************************
   * @file           : main.c
@@ -15,13 +17,26 @@
   *
   ******************************************************************************
   */
+
 /* USER CODE END Header */
+
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "scheduler.h"
+#include "software_timer.h"
+#include "button.h"
+#include "traffic_light.h"
+#include "dht20.h"
+#include "lcd.h"
+#include "global.h"
+#include "fsm_automatic.h"
+#include "fsm_manual.h"
+#include "fsm_tuning.h"
+#include <stdio.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -31,7 +46,16 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define LCD_I2C_ADDRESS        0x27
 
+#define SENSOR_START_DELAY     100
+#define SENSOR_PERIOD_TICKS    200
+#define SENSOR_WAIT_TICKS      8
+#define SENSOR_RETRY_TICKS     3
+#define SENSOR_MAX_RETRY       3
+
+#define DISPLAY_START_DELAY    10
+#define DISPLAY_PERIOD_TICKS   20
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -47,7 +71,15 @@ TIM_HandleTypeDef htim2;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
+static uint8_t dht20_ready = 0;
+static uint8_t lcd_ready = 0;
 
+static int sensor_temperature_x10 = 0;
+static int sensor_humidity_x10 = 0;
+static uint8_t sensor_valid = 0;
+static uint8_t sensor_retry = 0;
+
+static char shown_line2[40];
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -57,12 +89,71 @@ static void MX_USART2_UART_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_TIM2_Init(void);
 /* USER CODE BEGIN PFP */
-
+static void sensor_start_task(void);
+static void sensor_read_task(void);
+static void display_task(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+static void sensor_read_task(void) {
+    float temperature;
+    float humidity;
+
+    HAL_StatusTypeDef result = DHT20_Fetch(&temperature, &humidity);
+
+    if (result == HAL_OK) {
+        sensor_temperature_x10 = (int)(temperature * 10.0f + ((temperature >= 0.0f) ? 0.5f : -0.5f));
+        sensor_humidity_x10 = (int)(humidity * 10.0f + 0.5f);
+        sensor_valid = 1;
+    } else if (result == HAL_BUSY && sensor_retry < SENSOR_MAX_RETRY) {
+        sensor_retry++;
+        SCH_Add_Task(sensor_read_task, SENSOR_RETRY_TICKS, 0);
+    } else {
+        sensor_valid = 0;
+    }
+}
+
+static void sensor_start_task(void) {
+    if (!dht20_ready) {
+        return;
+    }
+
+    sensor_retry = 0;
+
+    if (DHT20_Trigger() == HAL_OK) {
+        SCH_Add_Task(sensor_read_task, SENSOR_WAIT_TICKS, 0);
+    } else {
+        sensor_valid = 0;
+    }
+}
+
+static void display_task(void) {
+    char line2[40];
+
+    if (!lcd_ready || status >= TUNE_INIT) return;
+
+    if (sensor_valid) {
+        int t = sensor_temperature_x10;
+        int h = sensor_humidity_x10;
+        int abs_t = (t < 0) ? -t : t;
+
+        snprintf(line2, sizeof(line2), "T:%s%d.%dC H:%d.%d%%",
+                 (t < 0) ? "-" : "",
+                 abs_t / 10,
+                 abs_t % 10,
+                 h / 10,
+                 h % 10);
+    } else {
+        snprintf(line2, sizeof(line2), "T:--.-C H:--.-%%");
+    }
+
+    if (strcmp(line2, shown_line2) != 0) {
+        LCD_PrintLine(1, line2);
+        strcpy(shown_line2, line2);
+    }
+}
 /* USER CODE END 0 */
 
 /**
@@ -99,6 +190,30 @@ int main(void)
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
 
+  traffic_set_both(TL_RED, TL_RED);
+
+  if (DHT20_Init(&hi2c1) == HAL_OK) {
+      dht20_ready = 1;
+  }
+
+  if (LCD_Init(&hi2c1, LCD_I2C_ADDRESS) == HAL_OK) {
+      lcd_ready = 1;
+  }
+
+  SCH_Init();
+
+  if (SCH_Add_Task(timerRun, 1, 1) == NO_TASK_ID) Error_Handler();
+  if (SCH_Add_Task(button_reading, 1, 1) == NO_TASK_ID) Error_Handler();
+
+  if (SCH_Add_Task(fsm_automatic_run, 1, 1) == NO_TASK_ID) Error_Handler();
+  if (SCH_Add_Task(fsm_manual_run, 1, 1) == NO_TASK_ID) Error_Handler();
+  if (SCH_Add_Task(fsm_tuning_run, 1, 1) == NO_TASK_ID) Error_Handler();
+
+  if (SCH_Add_Task(sensor_start_task, SENSOR_START_DELAY, SENSOR_PERIOD_TICKS) == NO_TASK_ID) Error_Handler();
+  if (SCH_Add_Task(display_task, DISPLAY_START_DELAY, DISPLAY_PERIOD_TICKS) == NO_TASK_ID) Error_Handler();
+
+  if (HAL_TIM_Base_Start_IT(&htim2) != HAL_OK) Error_Handler();
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -108,8 +223,10 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+      SCH_Dispatch_Tasks();
   }
   /* USER CODE END 3 */
+
 }
 
 /**
@@ -309,19 +426,19 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin : BTN2_A_Pin */
   GPIO_InitStruct.Pin = BTN2_A_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(BTN2_A_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : BTN1_A_Pin BTN1_B_Pin */
   GPIO_InitStruct.Pin = BTN1_A_Pin|BTN1_B_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pin : BTN2_B_Pin */
   GPIO_InitStruct.Pin = BTN2_B_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(BTN2_B_GPIO_Port, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
@@ -334,7 +451,12 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+    if (htim->Instance == TIM2) {
+        SCH_Update();
+    }
+}
 /* USER CODE END 4 */
 
 /**
@@ -356,7 +478,7 @@ void Error_Handler(void)
   * @brief  Reports the name of the source file and the source line number
   *         where the assert_param error has occurred.
   * @param  file: pointer to the source file name
-  * @param  line: assert_param error line source number
+  * @param  line: assert_param error line number
   * @retval None
   */
 void assert_failed(uint8_t *file, uint32_t line)
