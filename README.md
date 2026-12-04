@@ -218,8 +218,7 @@ Traffic-Light-System/
 ├── .project
 ├── .cproject
 ├── .mxproject
-├── Traffic-Light-System.ioc
-└── Assignment.pdsprj      # Proteus project file
+└── Traffic-Light-System.ioc
 ```
 
 ### Main Source Modules
