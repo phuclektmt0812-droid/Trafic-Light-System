@@ -19,7 +19,6 @@
   */
 
 /* USER CODE END Header */
-
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 
@@ -46,7 +45,9 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define LCD_I2C_ADDRESS        0x27
+#define LCD_I2C_ADDRESS        0x21
+
+#define TL_SIGNAL_TEST         1
 
 #define SENSOR_START_DELAY     100
 #define SENSOR_PERIOD_TICKS    200
@@ -79,7 +80,8 @@ static int sensor_humidity_x10 = 0;
 static uint8_t sensor_valid = 0;
 static uint8_t sensor_retry = 0;
 
-static char shown_line2[40];
+static char shown_line2[40] = "";
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -88,6 +90,7 @@ static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_TIM2_Init(void);
+
 /* USER CODE BEGIN PFP */
 static void sensor_start_task(void);
 static void sensor_read_task(void);
@@ -97,44 +100,78 @@ static void display_task(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-static void sensor_read_task(void) {
+static void sensor_read_task(void)
+{
     float temperature;
     float humidity;
 
     HAL_StatusTypeDef result = DHT20_Fetch(&temperature, &humidity);
 
-    if (result == HAL_OK) {
-        sensor_temperature_x10 = (int)(temperature * 10.0f + ((temperature >= 0.0f) ? 0.5f : -0.5f));
-        sensor_humidity_x10 = (int)(humidity * 10.0f + 0.5f);
+    if (result == HAL_OK)
+    {
+        sensor_temperature_x10 =
+            (int)(temperature * 10.0f +
+            ((temperature >= 0.0f) ? 0.5f : -0.5f));
+
+        sensor_humidity_x10 =
+            (int)(humidity * 10.0f + 0.5f);
+
         sensor_valid = 1;
-    } else if (result == HAL_BUSY && sensor_retry < SENSOR_MAX_RETRY) {
+    }
+    else if (result == HAL_BUSY && sensor_retry < SENSOR_MAX_RETRY)
+    {
         sensor_retry++;
-        SCH_Add_Task(sensor_read_task, SENSOR_RETRY_TICKS, 0);
-    } else {
+
+        if (SCH_Add_Task(sensor_read_task, SENSOR_RETRY_TICKS, 0) == NO_TASK_ID)
+        {
+            sensor_valid = 0;
+        }
+    }
+    else
+    {
         sensor_valid = 0;
     }
 }
 
-static void sensor_start_task(void) {
-    if (!dht20_ready) {
+static void sensor_start_task(void)
+{
+    if (!dht20_ready)
+    {
         return;
     }
 
     sensor_retry = 0;
 
-    if (DHT20_Trigger() == HAL_OK) {
-        SCH_Add_Task(sensor_read_task, SENSOR_WAIT_TICKS, 0);
-    } else {
+    if (DHT20_Trigger() == HAL_OK)
+    {
+        if (SCH_Add_Task(sensor_read_task, SENSOR_WAIT_TICKS, 0) == NO_TASK_ID)
+        {
+            sensor_valid = 0;
+        }
+    }
+    else
+    {
         sensor_valid = 0;
     }
 }
 
-static void display_task(void) {
+static void display_task(void)
+{
     char line2[40];
 
-    if (!lcd_ready || status >= TUNE_INIT) return;
+    if (!lcd_ready)
+    {
+        return;
+    }
 
-    if (sensor_valid) {
+    if (status >= TUNE_INIT)
+    {
+        shown_line2[0] = '\0';
+        return;
+    }
+
+    if (sensor_valid)
+    {
         int t = sensor_temperature_x10;
         int h = sensor_humidity_x10;
         int abs_t = (t < 0) ? -t : t;
@@ -145,15 +182,19 @@ static void display_task(void) {
                  abs_t % 10,
                  h / 10,
                  h % 10);
-    } else {
+    }
+    else
+    {
         snprintf(line2, sizeof(line2), "T:--.-C H:--.-%%");
     }
 
-    if (strcmp(line2, shown_line2) != 0) {
+    if (strcmp(line2, shown_line2) != 0)
+    {
         LCD_PrintLine(1, line2);
         strcpy(shown_line2, line2);
     }
 }
+
 /* USER CODE END 0 */
 
 /**
@@ -188,45 +229,173 @@ int main(void)
   MX_USART2_UART_Init();
   MX_I2C1_Init();
   MX_TIM2_Init();
+
   /* USER CODE BEGIN 2 */
+
+  __HAL_AFIO_REMAP_SWJ_NOJTAG();
 
   traffic_set_both(TL_RED, TL_RED);
 
-  if (DHT20_Init(&hi2c1) == HAL_OK) {
+  if (DHT20_Init(&hi2c1) == HAL_OK)
+  {
       dht20_ready = 1;
   }
 
-  if (LCD_Init(&hi2c1, LCD_I2C_ADDRESS) == HAL_OK) {
+  if (LCD_Init(&hi2c1, LCD_I2C_ADDRESS) == HAL_OK)
+  {
       lcd_ready = 1;
+
+      LCD_Clear();
+      LCD_PrintLine(0, "CO3009 SYSTEM");
+      LCD_PrintLine(1, "Starting...");
   }
+
+#if TL_SIGNAL_TEST
+  while (1)
+  {
+      char line2[24];
+
+      // TEST 1: Encoded combinations for Road 1
+      for (uint8_t i = 0; i < 4; i++)
+      {
+          uint8_t a = (i >> 1) & 1;
+          uint8_t b = i & 1;
+
+          HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, GPIO_PIN_RESET);
+          HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, GPIO_PIN_RESET);
+
+          HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin,
+                            a ? GPIO_PIN_SET : GPIO_PIN_RESET);
+          HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin,
+                            b ? GPIO_PIN_SET : GPIO_PIN_RESET);
+
+          snprintf(line2, sizeof(line2), "A=%u B=%u", a, b);
+
+          if (lcd_ready)
+          {
+              LCD_PrintLine(0, "ROAD 1 ENCODE");
+              LCD_PrintLine(1, line2);
+          }
+
+          HAL_Delay(2000);
+      }
+
+      // TEST 2: Encoded combinations for Road 2
+      for (uint8_t i = 0; i < 4; i++)
+      {
+          uint8_t a = (i >> 1) & 1;
+          uint8_t b = i & 1;
+
+          HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, GPIO_PIN_RESET);
+          HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, GPIO_PIN_RESET);
+
+          HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin,
+                            a ? GPIO_PIN_SET : GPIO_PIN_RESET);
+          HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin,
+                            b ? GPIO_PIN_SET : GPIO_PIN_RESET);
+
+          snprintf(line2, sizeof(line2), "A=%u B=%u", a, b);
+
+          if (lcd_ready)
+          {
+              LCD_PrintLine(0, "ROAD 2 ENCODE");
+              LCD_PrintLine(1, line2);
+          }
+
+          HAL_Delay(2000);
+      }
+
+      // TEST 3: Individual GPIO pin test
+      HAL_GPIO_WritePin(GPIOB,
+                        TL1_A_Pin | TL1_B_Pin | TL2_A_Pin | TL2_B_Pin,
+                        GPIO_PIN_RESET);
+
+      HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, GPIO_PIN_SET);
+      if (lcd_ready) LCD_PrintLine(0, "PIN TL1_A TEST");
+      HAL_Delay(2000);
+      HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, GPIO_PIN_RESET);
+      HAL_Delay(1000);
+
+      HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, GPIO_PIN_SET);
+      if (lcd_ready) LCD_PrintLine(0, "PIN TL1_B TEST");
+      HAL_Delay(2000);
+      HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, GPIO_PIN_RESET);
+      HAL_Delay(1000);
+
+      HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, GPIO_PIN_SET);
+      if (lcd_ready) LCD_PrintLine(0, "PIN TL2_A TEST");
+      HAL_Delay(2000);
+      HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, GPIO_PIN_RESET);
+      HAL_Delay(1000);
+
+      HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, GPIO_PIN_SET);
+      if (lcd_ready) LCD_PrintLine(0, "PIN TL2_B TEST");
+      HAL_Delay(2000);
+      HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, GPIO_PIN_RESET);
+      HAL_Delay(1000);
+  }
+#endif
 
   SCH_Init();
 
-  if (SCH_Add_Task(timerRun, 1, 1) == NO_TASK_ID) Error_Handler();
-  if (SCH_Add_Task(button_reading, 1, 1) == NO_TASK_ID) Error_Handler();
+  if (SCH_Add_Task(timerRun, 1, 1) == NO_TASK_ID)
+  {
+      Error_Handler();
+  }
 
-  if (SCH_Add_Task(fsm_automatic_run, 1, 1) == NO_TASK_ID) Error_Handler();
-  if (SCH_Add_Task(fsm_manual_run, 1, 1) == NO_TASK_ID) Error_Handler();
-  if (SCH_Add_Task(fsm_tuning_run, 1, 1) == NO_TASK_ID) Error_Handler();
+  if (SCH_Add_Task(button_reading, 1, 1) == NO_TASK_ID)
+  {
+      Error_Handler();
+  }
 
-  if (SCH_Add_Task(sensor_start_task, SENSOR_START_DELAY, SENSOR_PERIOD_TICKS) == NO_TASK_ID) Error_Handler();
-  if (SCH_Add_Task(display_task, DISPLAY_START_DELAY, DISPLAY_PERIOD_TICKS) == NO_TASK_ID) Error_Handler();
+  if (SCH_Add_Task(fsm_automatic_run, 1, 1) == NO_TASK_ID)
+  {
+      Error_Handler();
+  }
 
-  if (HAL_TIM_Base_Start_IT(&htim2) != HAL_OK) Error_Handler();
+  if (SCH_Add_Task(fsm_manual_run, 1, 1) == NO_TASK_ID)
+  {
+      Error_Handler();
+  }
+
+  if (SCH_Add_Task(fsm_tuning_run, 1, 1) == NO_TASK_ID)
+  {
+      Error_Handler();
+  }
+
+  if (SCH_Add_Task(sensor_start_task,
+                   SENSOR_START_DELAY,
+                   SENSOR_PERIOD_TICKS) == NO_TASK_ID)
+  {
+      Error_Handler();
+  }
+
+  if (SCH_Add_Task(display_task,
+                   DISPLAY_START_DELAY,
+                   DISPLAY_PERIOD_TICKS) == NO_TASK_ID)
+  {
+      Error_Handler();
+  }
+
+  if (HAL_TIM_Base_Start_IT(&htim2) != HAL_OK)
+  {
+      Error_Handler();
+  }
 
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+
   while (1)
   {
-    /* USER CODE END WHILE */
-
-    /* USER CODE BEGIN 3 */
-      SCH_Dispatch_Tasks();
   }
-  /* USER CODE END 3 */
 
+  /* USER CODE END WHILE */
+
+  /* USER CODE BEGIN 3 */
+
+  /* USER CODE END 3 */
 }
 
 /**
@@ -238,8 +407,7 @@ void SystemClock_Config(void)
   RCC_OscInitTypeDef RCC_OscInitStruct = {0};
   RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
 
-  /** Initializes the RCC Oscillators according to the specified parameters
-  * in the RCC_OscInitTypeDef structure.
+  /** Initializes the RCC Oscillators according to the specified parameters.
   */
   RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
   RCC_OscInitStruct.HSIState = RCC_HSI_ON;
@@ -247,6 +415,7 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSI_DIV2;
   RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL16;
+
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
     Error_Handler();
@@ -291,10 +460,12 @@ static void MX_I2C1_Init(void)
   hi2c1.Init.OwnAddress2 = 0;
   hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
   hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+
   if (HAL_I2C_Init(&hi2c1) != HAL_OK)
   {
     Error_Handler();
   }
+
   /* USER CODE BEGIN I2C1_Init 2 */
 
   /* USER CODE END I2C1_Init 2 */
@@ -325,21 +496,27 @@ static void MX_TIM2_Init(void)
   htim2.Init.Period = 99;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
   {
     Error_Handler();
   }
+
   sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+
   if (HAL_TIM_ConfigClockSource(&htim2, &sClockSourceConfig) != HAL_OK)
   {
     Error_Handler();
   }
+
   sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
   sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+
   if (HAL_TIMEx_MasterConfigSynchronization(&htim2, &sMasterConfig) != HAL_OK)
   {
     Error_Handler();
   }
+
   /* USER CODE BEGIN TIM2_Init 2 */
 
   /* USER CODE END TIM2_Init 2 */
@@ -369,24 +546,26 @@ static void MX_USART2_UART_Init(void)
   huart2.Init.Mode = UART_MODE_TX_RX;
   huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
   huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+
   if (HAL_UART_Init(&huart2) != HAL_OK)
   {
     Error_Handler();
   }
-  /* USER CODE BEGIN USART2_Init 2 */
 
-  /* USER CODE END USART2_Init 2 */
+  /* USER CODE BEGIN USART2_UART_Init 2 */
+
+  /* USER CODE END USART2_UART_Init 2 */
 
 }
 
 /**
   * @brief GPIO Initialization Function
-  * @param None
   * @retval None
   */
 static void MX_GPIO_Init(void)
 {
   GPIO_InitTypeDef GPIO_InitStruct = {0};
+
   /* USER CODE BEGIN MX_GPIO_Init_1 */
 
   /* USER CODE END MX_GPIO_Init_1 */
@@ -426,19 +605,19 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin : BTN2_A_Pin */
   GPIO_InitStruct.Pin = BTN2_A_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(BTN2_A_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : BTN1_A_Pin BTN1_B_Pin */
   GPIO_InitStruct.Pin = BTN1_A_Pin|BTN1_B_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pin : BTN2_B_Pin */
   GPIO_InitStruct.Pin = BTN2_B_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(BTN2_B_GPIO_Port, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
@@ -453,7 +632,8 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-    if (htim->Instance == TIM2) {
+    if (htim->Instance == TIM2)
+    {
         SCH_Update();
     }
 }
@@ -461,31 +641,32 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
 /**
   * @brief  This function is executed in case of error occurrence.
-  * @retval None
+  * @retval int
   */
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
+  /* User can add your own implementation to report the HAL error return state */
   __disable_irq();
+
   while (1)
   {
   }
+
   /* USER CODE END Error_Handler_Debug */
 }
+
 #ifdef USE_FULL_ASSERT
 /**
-  * @brief  Reports the name of the source file and the source line number
-  *         where the assert_param error has occurred.
-  * @param  file: pointer to the source file name
+  * @brief  Reports the name of the source file and the source line number.
+  * @param  file: pointer to the source file
   * @param  line: assert_param error line number
   * @retval None
   */
 void assert_failed(uint8_t *file, uint32_t line)
 {
   /* USER CODE BEGIN 6 */
-  /* User can add his own implementation to report the file name and line number,
-     ex: printf("Wrong parameters value: file %s on line %d\r\n", file, line) */
+  /* User can add his own implementation to report the file name and the source line number */
   /* USER CODE END 6 */
 }
 #endif /* USE_FULL_ASSERT */

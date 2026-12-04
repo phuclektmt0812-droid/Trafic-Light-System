@@ -18,11 +18,11 @@ static char previous_auto_line[17];
 
 static uint32_t remaining_seconds(void) {
     uint32_t ms = getTimerRemainingMs(TIMER_STATE);
-    return (ms + 999U) / 1000U;
+    return (ms + 999) / 1000;
 }
 
 static void display_automatic(void) {
-    char line[17];
+    char line[32];
     uint32_t seconds = remaining_seconds();
     uint32_t red1 = seconds;
     uint32_t red2 = seconds;

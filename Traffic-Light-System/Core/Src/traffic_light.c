@@ -1,10 +1,10 @@
+
 /*
  * traffic_light.c
  *
  *  Created on: Dec 3, 2026
  *      Author: Windows
  */
-
 
 #include "traffic_light.h"
 #include "main.h"
@@ -41,33 +41,18 @@ static void write_road_pins(uint8_t road, TrafficColor_t color) {
             break;
     }
 
-    if (road == 1) {
-        HAL_GPIO_WritePin(
-            TL1_A_GPIO_Port,
-            TL1_A_Pin,
-            a ? GPIO_PIN_SET : GPIO_PIN_RESET
-        );
+    GPIO_PinState state_a = a ? GPIO_PIN_SET : GPIO_PIN_RESET;
+    GPIO_PinState state_b = b ? GPIO_PIN_SET : GPIO_PIN_RESET;
 
-        HAL_GPIO_WritePin(
-            TL1_B_GPIO_Port,
-            TL1_B_Pin,
-            b ? GPIO_PIN_SET : GPIO_PIN_RESET
-        );
+    if (road == 1) {
+        HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, state_a);
+        HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, state_b);
 
         current_color[0] = color;
     }
     else if (road == 2) {
-        HAL_GPIO_WritePin(
-            TL2_A_GPIO_Port,
-            TL2_A_Pin,
-            a ? GPIO_PIN_SET : GPIO_PIN_RESET
-        );
-
-        HAL_GPIO_WritePin(
-            TL2_B_GPIO_Port,
-            TL2_B_Pin,
-            b ? GPIO_PIN_SET : GPIO_PIN_RESET
-        );
+        HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, state_a);
+        HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, state_b);
 
         current_color[1] = color;
     }
@@ -99,14 +84,6 @@ void traffic_set_both(
         road2 = TL_RED;
     }
 
-    if (road1 == TL_GREEN) {
-        write_road_pins(2, road2);
-        write_road_pins(1, road1);
-    }
-    else {
-        write_road_pins(1, road1);
-        write_road_pins(2, road2);
-    }
+    write_road_pins(1, road1);
+    write_road_pins(2, road2);
 }
-
-

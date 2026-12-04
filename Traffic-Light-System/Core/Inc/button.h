@@ -12,8 +12,8 @@
 
 void button_reading(void);
 void button_clear_flags(void);
-
 unsigned char isButtonPressed(unsigned char index);
 unsigned char isButtonLongPressed(unsigned char index);
+unsigned char isButtonReleased(unsigned char index);
 
 #endif

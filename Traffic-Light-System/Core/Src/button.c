@@ -1,9 +1,3 @@
-/*
- * button.c
- *
- *  Created on: Dec 3, 2026
- *      Author: Windows
- */
 
 #include "main.h"
 #include "button.h"
@@ -18,25 +12,24 @@
 typedef struct {
     GPIO_TypeDef *port;
     uint16_t pin;
-
     GPIO_PinState lastState;
     unsigned char debounceCounter;
-
     unsigned char pressedFlag;
     unsigned char longPressedFlag;
-
+    uint8_t releasedFlag;
     unsigned int holdCounter;
 } Button_TypeDef;
 
 static Button_TypeDef buttons[BUTTON_COUNT] = {
-    {BTN1_A_GPIO_Port, BTN1_A_Pin, GPIO_PIN_SET, 0, 0, 0, 0},
-    {BTN1_B_GPIO_Port, BTN1_B_Pin, GPIO_PIN_SET, 0, 0, 0, 0},
-    {BTN2_A_GPIO_Port, BTN2_A_Pin, GPIO_PIN_SET, 0, 0, 0, 0},
-    {BTN2_B_GPIO_Port, BTN2_B_Pin, GPIO_PIN_SET, 0, 0, 0, 0}
+    {BTN1_A_GPIO_Port, BTN1_A_Pin, GPIO_PIN_SET, 0, 0, 0, 0, 0},
+    {BTN1_B_GPIO_Port, BTN1_B_Pin, GPIO_PIN_SET, 0, 0, 0, 0, 0},
+    {BTN2_A_GPIO_Port, BTN2_A_Pin, GPIO_PIN_SET, 0, 0, 0, 0, 0},
+    {BTN2_B_GPIO_Port, BTN2_B_Pin, GPIO_PIN_SET, 0, 0, 0, 0, 0}
 };
 
 void button_reading(void) {
     for (unsigned char i = 0; i < BUTTON_COUNT; i++) {
+
         GPIO_PinState rawState =
             HAL_GPIO_ReadPin(buttons[i].port, buttons[i].pin);
 
@@ -53,7 +46,9 @@ void button_reading(void) {
                     buttons[i].pressedFlag = 1;
                     buttons[i].holdCounter = 0;
                     buttons[i].longPressedFlag = 0;
+                    buttons[i].releasedFlag = 0;
                 } else {
+                    buttons[i].releasedFlag = 1;
                     buttons[i].holdCounter = 0;
                 }
             }
@@ -75,6 +70,7 @@ void button_clear_flags(void) {
     for (unsigned char i = 0; i < BUTTON_COUNT; i++) {
         buttons[i].pressedFlag = 0;
         buttons[i].longPressedFlag = 0;
+        buttons[i].releasedFlag = 0;
         buttons[i].holdCounter = 0;
         buttons[i].debounceCounter = 0;
     }
@@ -100,6 +96,19 @@ unsigned char isButtonLongPressed(unsigned char index) {
 
     if (buttons[index].longPressedFlag) {
         buttons[index].longPressedFlag = 0;
+        return 1;
+    }
+
+    return 0;
+}
+
+unsigned char isButtonReleased(unsigned char index) {
+    if (index >= BUTTON_COUNT) {
+        return 0;
+    }
+
+    if (buttons[index].releasedFlag) {
+        buttons[index].releasedFlag = 0;
         return 1;
     }
 
