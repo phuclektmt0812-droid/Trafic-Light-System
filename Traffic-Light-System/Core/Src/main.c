@@ -47,7 +47,7 @@
 /* USER CODE BEGIN PD */
 #define LCD_I2C_ADDRESS        0x21
 
-#define TL_SIGNAL_TEST         1
+#define TL_SIGNAL_TEST         0
 
 #define SENSOR_START_DELAY     100
 #define SENSOR_PERIOD_TICKS    200
@@ -389,6 +389,7 @@ int main(void)
 
   while (1)
   {
+	    SCH_Dispatch_Tasks();
   }
 
   /* USER CODE END WHILE */
